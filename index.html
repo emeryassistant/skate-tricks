@@ -274,7 +274,8 @@ class TrickDetector {
     const upright = f[0] * this.g0[0] + f[1] * this.g0[1] + f[2] * this.g0[2];
 
     const deg = r => r * 180 / Math.PI;
-    const flipDeg = deg(this.flip) * (this.goofy ? -1 : 1) * (this.swapFlip ? -1 : 1); // + kickflip
+    // Regular kickflip = clockwise seen from the nose = toe edge rises = negative around the phone's Y
+    const flipDeg = deg(this.flip) * (this.goofy ? 1 : -1) * (this.swapFlip ? -1 : 1); // + kickflip
     const spinDeg = deg(this.spin) * (this.goofy ? 1 : -1);                            // + backside
     const impDeg = Math.abs(deg(this.imp));
     const air = this.takeoffT && this.impactT > this.takeoffT ? this.impactT - this.takeoffT : 0;
@@ -282,9 +283,11 @@ class TrickDetector {
     const rotated = Math.abs(flipDeg) > 90 || Math.abs(spinDeg) > 90 || impDeg > 120;
     if (!rotated && air < C.MIN_OLLIE_AIR) return; // just a bump
 
-    const rounds = (d, unit, th = 90) =>
+    // How far a rotation has to go before it counts as an attempted flip / shove / impossible.
+    // Below these it's treated as wobble, not part of the trick name.
+    const rounds = (d, unit, th) =>
       Math.abs(d) < th ? 0 : Math.sign(d) * Math.max(1, Math.round(Math.abs(d) / unit));
-    const nF = rounds(flipDeg, 360), nS = rounds(spinDeg, 180), nI = rounds(impDeg, 360, 120);
+    const nF = rounds(flipDeg, 360, 150), nS = rounds(spinDeg, 180, 120), nI = rounds(impDeg, 360, 200);
     const name = trickName(nF, nS, nI);
     const resF = flipDeg - nF * 360, resS = spinDeg - nS * 180, resI = impDeg - nI * 360;
     const underOver = (Math.abs(flipDeg) < Math.abs(nF) * 360 || impDeg < nI * 360) ? "under-rotated" : "over-rotated";
@@ -554,7 +557,7 @@ function rotUp(u, w, dt) {
 }
 function simulate(flipD, spinD, impD) {
   // Express in the rider's terms: + flip = kickflip, + spin = backside, for the current settings
-  const fs = (detector.goofy ? -1 : 1) * (detector.swapFlip ? -1 : 1), ss = detector.goofy ? 1 : -1;
+  const fs = (detector.goofy ? 1 : -1) * (detector.swapFlip ? -1 : 1), ss = detector.goofy ? 1 : -1;
   const T = 0.45, hz = 60, dt = 1 / hz, sub = 40;
   const F = fs * flipD * Math.PI / 180 / T, S = ss * spinD * Math.PI / 180 / T, I = impD * Math.PI / 180 / T;
   const ev = [];
