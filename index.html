@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1013">
+<title>Skate Trick Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: one phone-height column; a big "call" card up top, controls, then the session log. */
+:root {
+  --bg: #f2f3ef;
+  --card: #ffffff;
+  --ink: #15171a;
+  --dim: #6b7068;
+  --line: #dcdfd6;
+  --btn: #e6e9e1;
+  --land: #13924f;
+  --bail: #d23b2f;
+  --accent: #2f6df6;
+  --display: "Archivo Black", "Arial Black", Impact, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1013; --card: #1a1c20; --ink: #f1f2ee; --dim: #8d928a; --line: #2a2d32;
+    --btn: #25282d; --land: #3ee28a; --bail: #ff6457; --accent: #7aa2ff; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--bg); color: var(--ink); font: 15px/1.45 var(--body);
+  padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+main { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.eyebrow { font: 600 12px/1 var(--body); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+#rate { font: 500 12px var(--mono); color: var(--dim); }
+
+.call {
+  background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+  padding: 28px 18px; text-align: center; display: flex; flex-direction: column; gap: 10px;
+}
+#headline {
+  font: 32px/1.05 var(--display); text-transform: uppercase; margin: 0;
+  text-wrap: balance; overflow-wrap: anywhere;
+}
+#headline.land { color: var(--land); }
+#headline.bail { color: var(--bail); }
+#headline.pop { animation: pop .22s ease-out; }
+@keyframes pop { from { transform: scale(.6); } to { transform: scale(1); } }
+#detail { color: var(--dim); white-space: pre-line; margin: 0; }
+#live { font: 500 12px var(--mono); color: var(--dim); text-align: center; }
+
+button {
+  font: 600 14px var(--body); color: var(--ink); background: var(--btn);
+  border: 1px solid var(--line); border-radius: 12px; padding: 12px 10px; cursor: pointer;
+}
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-size: 16px; padding: 16px; }
+.row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sim { display: flex; flex-wrap: wrap; gap: 6px; }
+.sim button { flex: 1 1 auto; padding: 8px 10px; font-size: 13px; }
+
+#stats { text-align: center; font-variant-numeric: tabular-nums; }
+#log { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+#log li { padding: 9px 2px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; min-width: 0; }
+#log li .m { font-weight: 600; width: 1.2em; flex: none; }
+#log li.land .m { color: var(--land); }
+#log li.bail .m { color: var(--bail); }
+#log li .t { min-width: 0; overflow-wrap: anywhere; }
+#log li .a { color: var(--dim); }
+.empty { color: var(--dim); padding: 10px 2px; }
+details { color: var(--dim); }
+details summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { #headline.pop { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="eyebrow">Skate Trick Tracker</span>
+    <span id="rate">sensors off</span>
+  </header>
+
+  <section class="call" aria-live="polite">
+    <h1 id="headline">Drop in</h1>
+    <p id="detail">Mount the phone flat on or under the deck, top of the phone toward the nose. Tap Start, then pop a trick.
+
+No board handy? Hold the phone flat and flick-roll it along its long edge.</p>
+  </section>
+
+  <button id="start" class="primary">Start tracking</button>
+  <div id="live">—</div>
+
+  <div class="row">
+    <button id="stance">Regular</button>
+    <button id="swap">Flip: normal</button>
+    <button id="voice">Voice: on</button>
+  </div>
+
+  <div id="stats"></div>
+
+  <span class="eyebrow">Session</span>
+  <ul id="log"></ul>
+
+  <details>
+    <summary>Try it without moving the phone</summary>
+    <p>These feed made-up sensor data through the same detector.</p>
+    <div class="sim">
+      <button data-sim="360,0,0">Kickflip</button>
+      <button data-sim="-360,0,0">Heelflip</button>
+      <button data-sim="0,180,0">Shove-it</button>
+      <button data-sim="360,360,0">Tre flip</button>
+      <button data-sim="360,-180,0">Hardflip</button>
+      <button data-sim="-360,-360,0">Laser flip</button>
+      <button data-sim="720,0,0">Double kickflip</button>
+      <button data-sim="0,0,360">Impossible</button>
+      <button data-sim="0,0,0">Ollie</button>
+      <button data-sim="200,0,0">Under-flip</button>
+      <button data-sim="360,90,0">Sideways</button>
+    </div>
+  </details>
+
+  <button id="reset">Reset session</button>
+</main>
+
+<script>
+"use strict";
+/* ============================================================
+   Trick detector (same logic as the Android app's TrickDetector.kt)
+   Phone axes: x = right edge, y = top edge (toward nose), z = out of screen.
+   All times are in milliseconds.
+   ============================================================ */
+const G = 9.81;
+const C = {
+  TRIGGER_RATE: 5.0,   // rad/s (~290°/s) starts a trick
+  STILL_RATE: 1.0,     // below this, accel is trusted as gravity
+  QUIET_RATE: 1.5,     // rotation has stopped
+  TUMBLE_RATE: 6.0,    // still spinning after landing = board flew off
+  FREEFALL: 0.45 * G,
+  IMPACT: 2.0 * G,
+  GRAV_TAU: 0.25,
+  HISTORY: 400, LOOKBACK: 250, QUIET_TIME: 150, MIN_TRICK: 150,
+  MAX_TRICK: 2500, SETTLE: 350, COOLDOWN: 400, MIN_OLLIE_AIR: 120,
+};
+
+class TrickDetector {
+  constructor(onResult) {
+    this.onResult = onResult;
+    this.goofy = false;
+    this.swapFlip = false;
+    this.state = "READY";
+    this.history = [];
+    this.grav = [0, 0, G];
+    this.lastAccT = 0; this.lastAccMag = G; this.lastGyroMag = 0;
+  }
+
+  onAccel(t, x, y, z) {
+    const mag = Math.hypot(x, y, z);
+    this.lastAccMag = mag;
+    switch (this.state) {
+      case "READY":
+        if (this.lastAccT === 0) this.grav = [x, y, z];
+        else if (this.lastGyroMag < C.STILL_RATE) {
+          const dt = Math.min(Math.max((t - this.lastAccT) / 1000, 0), 0.1);
+          const a = dt / (C.GRAV_TAU + dt);
+          this.grav[0] += a * (x - this.grav[0]);
+          this.grav[1] += a * (y - this.grav[1]);
+          this.grav[2] += a * (z - this.grav[2]);
+        }
+        if (mag < C.FREEFALL) this.startTrick(t); // ollie pop
+        break;
+      case "IN_TRICK":
+        if (mag < C.FREEFALL && !this.takeoffT) this.takeoffT = t;
+        if (mag > C.IMPACT && !this.impactT && this.takeoffT && t - this.takeoffT > 50) this.impactT = t;
+        break;
+      case "LANDING":
+        if (t - this.landingStart > 60) { this.sum[0] += x; this.sum[1] += y; this.sum[2] += z; }
+        if (t - this.landingStart > C.SETTLE) this.finish(t);
+        break;
+    }
+    this.lastAccT = t;
+  }
+
+  onGyro(t, wx, wy, wz) {
+    const mag = Math.hypot(wx, wy, wz);
+    this.lastGyroMag = mag;
+    switch (this.state) {
+      case "READY":
+        this.history.push({ t, w: [wx, wy, wz], g: this.grav.slice() });
+        while (this.history.length && this.history[0].t < t - C.HISTORY) this.history.shift();
+        if (mag > C.TRIGGER_RATE) this.startTrick(t);
+        break;
+      case "IN_TRICK": {
+        this.integrate(t, wx, wy, wz);
+        if (mag < C.QUIET_RATE) { if (!this.quietSince) this.quietSince = t; }
+        else this.quietSince = 0;
+        const onGround = this.lastAccMag > 0.7 * G;
+        const done = this.quietSince && t - this.quietSince > C.QUIET_TIME && t - this.startT > C.MIN_TRICK && onGround;
+        if (done || t - this.startT > C.MAX_TRICK) this.beginLanding(t);
+        break;
+      }
+      case "LANDING":
+        if (mag > C.TUMBLE_RATE) this.tumble = true;
+        break;
+      case "COOLDOWN":
+        if (t >= this.cooldownUntil) { this.history = []; this.state = "READY"; }
+        break;
+    }
+  }
+
+  startTrick(t) {
+    // Rewind so we catch the start of the rotation
+    const replay = this.history.filter(s => s.t >= t - C.LOOKBACK);
+    const g = replay.length ? replay[0].g : this.grav;
+    const n = Math.hypot(...g) || 1;
+    this.u = g.map(v => v / n);
+    this.g0 = this.u.slice();
+    this.flip = 0; this.spin = 0; this.imp = 0; this.lastGyroT = 0;
+    for (const s of replay) this.integrate(s.t, ...s.w);
+    this.startT = replay.length ? replay[0].t : t;
+    this.quietSince = 0;
+    this.takeoffT = this.lastAccMag < C.FREEFALL ? t : 0;
+    this.impactT = 0;
+    this.tumble = false;
+    this.state = "IN_TRICK";
+  }
+
+  integrate(t, wx, wy, wz) {
+    if (!this.lastGyroT) { this.lastGyroT = t; return; }
+    const dt = Math.min(Math.max((t - this.lastGyroT) / 1000, 0), 0.05);
+    this.lastGyroT = t;
+    const [ux, uy, uz] = this.u;
+    // World "up" seen from the phone turns by -|w|dt around w (exact rotation)
+    let nx = ux, ny = uy, nz = uz;
+    const wm = Math.hypot(wx, wy, wz);
+    if (wm > 1e-9) {
+      const kx = wx / wm, ky = wy / wm, kz = wz / wm, th = -wm * dt;
+      const c = Math.cos(th), s = Math.sin(th), kd = kx * ux + ky * uy + kz * uz;
+      nx = ux * c + (ky * uz - kz * uy) * s + kx * kd * (1 - c);
+      ny = uy * c + (kz * ux - kx * uz) * s + ky * kd * (1 - c);
+      nz = uz * c + (kx * uy - ky * ux) * s + kz * kd * (1 - c);
+    }
+    // Midpoint of "up" over the step
+    let mx = ux + nx, my = uy + ny, mz = uz + nz;
+    const mn = Math.hypot(mx, my, mz);
+    if (mn > 1e-9) { mx /= mn; my /= mn; mz /= mn; } else { mx = ux; my = uy; mz = uz; }
+    const s = wx * mx + wy * my + wz * mz; // spin around world vertical
+    this.spin += s * dt;
+    this.flip += (wy - s * my) * dt;       // around long axis
+    this.imp += (wx - s * mx) * dt;        // around short axis
+    const n = Math.hypot(nx, ny, nz);
+    this.u = [nx / n, ny / n, nz / n];
+  }
+
+  beginLanding(t) { this.state = "LANDING"; this.landingStart = t; this.sum = [0, 0, 0]; }
+
+  finish(t) {
+    this.state = "COOLDOWN";
+    this.cooldownUntil = t + C.COOLDOWN;
+
+    let f = this.sum, fn = Math.hypot(...f);
+    f = fn < 1e-3 ? this.u : f.map(v => v / fn);
+    const upright = f[0] * this.g0[0] + f[1] * this.g0[1] + f[2] * this.g0[2];
+
+    const deg = r => r * 180 / Math.PI;
+    const flipDeg = deg(this.flip) * (this.goofy ? -1 : 1) * (this.swapFlip ? -1 : 1); // + kickflip
+    const spinDeg = deg(this.spin) * (this.goofy ? 1 : -1);                            // + backside
+    const impDeg = Math.abs(deg(this.imp));
+    const air = this.takeoffT && this.impactT > this.takeoffT ? this.impactT - this.takeoffT : 0;
+
+    const rotated = Math.abs(flipDeg) > 90 || Math.abs(spinDeg) > 90 || impDeg > 120;
+    if (!rotated && air < C.MIN_OLLIE_AIR) return; // just a bump
+
+    const rounds = (d, unit, th = 90) =>
+      Math.abs(d) < th ? 0 : Math.sign(d) * Math.max(1, Math.round(Math.abs(d) / unit));
+    const nF = rounds(flipDeg, 360), nS = rounds(spinDeg, 180), nI = rounds(impDeg, 360, 120);
+    const name = trickName(nF, nS, nI);
+    const resF = flipDeg - nF * 360, resS = spinDeg - nS * 180, resI = impDeg - nI * 360;
+    const underOver = (Math.abs(flipDeg) < Math.abs(nF) * 360 || impDeg < nI * 360) ? "under-rotated" : "over-rotated";
+    const stats = `flip ${Math.round(flipDeg)}° · shove ${Math.round(spinDeg)}°` +
+      (impDeg > 90 ? ` · wrap ${Math.round(impDeg)}°` : "") +
+      (air > 0 ? ` · ${(air / 1000).toFixed(2)}s air` : "");
+
+    const out = (landed, headline, line) =>
+      this.onResult({ trick: name, landed, headline, detail: `${line}\n${stats}` });
+    const fail = (h, why) => out(false, h, `${name} attempt: ${why}`);
+
+    if (this.tumble) fail("Board's gone!", "board shot out and kept tumbling");
+    else if (upright < -0.5) fail("Bail!", `${underOver}, board landed grip-down`);
+    else if (upright < 0.75) fail("Primo!", "board landed on its rail");
+    else if (Math.abs(resS) > 55) fail("Slam!", "board landed sideways");
+    else if (Math.abs(resF) > 120 || Math.abs(resI) > 120) fail("Bail!", underOver);
+    else {
+      const sketchy = Math.abs(resS) > 30 || Math.abs(resF) > 60;
+      out(true, sketchy ? `Sketchy ${name}` : `${name}!`, sketchy ? "Landed it… sketchy" : "Landed bolts");
+    }
+  }
+}
+
+function multiple(n) { n = Math.abs(n); return n === 1 ? "" : n === 2 ? "Double " : n === 3 ? "Triple " : `${n}x `; }
+function shoveName(nS) {
+  switch (nS) {
+    case 0: return "Ollie";
+    case 1: return "Pop Shove-it";
+    case -1: return "Frontside Pop Shove-it";
+    case 2: return "360 Shove-it";
+    case -2: return "Frontside 360 Shove-it";
+    default: return (nS < 0 ? "Frontside " : "") + `${Math.abs(nS) * 180} Shove-it`;
+  }
+}
+// nF: + kickflip / - heelflip; nS: half-turns, + backside / - frontside; nI: impossibles
+function trickName(nF, nS, nI) {
+  if (nI !== 0) {
+    const imp = nI === 1 ? "Impossible" : `${multiple(nI)}Impossible`;
+    return nF === 0 && nS === 0 ? imp : `${imp} + ${trickName(nF, nS, 0)}`;
+  }
+  if (nF === 0) return shoveName(nS);
+  const kick = { 0: "Kickflip", 1: "Varial Kickflip", [-1]: "Hardflip", 2: "360 Flip (Tre Flip)", [-2]: "360 Hardflip" };
+  const heel = { 0: "Heelflip", [-1]: "Varial Heelflip", 1: "Inward Heelflip", [-2]: "Laser Flip", 2: "360 Inward Heelflip" };
+  const single = (nF > 0 ? kick : heel)[nS] ?? `${shoveName(nS)} ${nF > 0 ? "Kickflip" : "Heelflip"}`;
+  return multiple(nF) + single;
+}
+
+/* ============================================================
+   App
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("stt." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("stt." + k, JSON.stringify(v)); } catch {} },
+};
+
+let landed = 0, bailed = 0, streak = 0, best = 0;
+const detector = new TrickDetector(showResult);
+detector.goofy = store.get("goofy", false);
+detector.swapFlip = store.get("swapFlip", false);
+let voiceOn = store.get("voice", true);
+
+function showResult(r) {
+  if (r.landed) { landed++; streak++; best = Math.max(best, streak); } else { bailed++; streak = 0; }
+  const h = $("headline");
+  h.textContent = r.headline;
+  h.className = r.landed ? "land" : "bail";
+  void h.offsetWidth; h.classList.add("pop");
+  $("detail").textContent = r.detail;
+  updateStats();
+
+  const log = $("log");
+  log.querySelector(".empty")?.remove();
+  const li = document.createElement("li");
+  li.className = r.landed ? "land" : "bail";
+  const m = document.createElement("span"); m.className = "m"; m.textContent = r.landed ? "✔" : "✘";
+  const t = document.createElement("span"); t.className = "t"; t.textContent = r.headline;
+  if (!r.landed) { const a = document.createElement("span"); a.className = "a"; a.textContent = `  ${r.trick}`; t.append(a); }
+  li.append(m, t);
+  log.prepend(li);
+  while (log.children.length > 40) log.lastChild.remove();
+
+  if (voiceOn && "speechSynthesis" in window) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(r.headline.replace("(Tre Flip)", "").replace(/Shove-it/g, "shove it"));
+    u.rate = 1.05;
+    speechSynthesis.speak(u);
+  }
+}
+
+function updateStats() {
+  const total = landed + bailed;
+  $("stats").textContent = `Landed ${landed} · Bailed ${bailed} · ${total ? Math.round(landed * 100 / total) : 0}% · Streak ${streak} (best ${best})`;
+  if (!$("log").children.length) {
+    const li = document.createElement("li"); li.className = "empty"; li.textContent = "No tricks yet this session.";
+    $("log").append(li);
+  }
+}
+
+function refreshButtons() {
+  $("stance").textContent = detector.goofy ? "Goofy" : "Regular";
+  $("swap").textContent = detector.swapFlip ? "Flip: swapped" : "Flip: normal";
+  $("voice").textContent = voiceOn ? "Voice: on" : "Voice: off";
+}
+$("stance").onclick = () => { detector.goofy = !detector.goofy; store.set("goofy", detector.goofy); refreshButtons(); };
+$("swap").onclick = () => { detector.swapFlip = !detector.swapFlip; store.set("swapFlip", detector.swapFlip); refreshButtons(); };
+$("voice").onclick = () => { voiceOn = !voiceOn; store.set("voice", voiceOn); refreshButtons(); };
+$("reset").onclick = () => { landed = bailed = streak = best = 0; $("log").replaceChildren(); updateStats(); };
+
+// ---------- Sensors ----------
+const STATUS = { READY: "Ready, pop something", IN_TRICK: "Reading trick…", LANDING: "Checking the landing…", COOLDOWN: "…" };
+let tracking = false, wakeLock = null, evCount = 0, rateT0 = 0, lastLive = 0, gotMotion = false;
+
+function onMotion(e) {
+  const rr = e.rotationRate, ag = e.accelerationIncludingGravity;
+  if (!rr || !ag || rr.alpha == null || ag.x == null) return;
+  gotMotion = true;
+  const t = e.timeStamp || performance.now();
+  const R = Math.PI / 180; // rotationRate is in °/s: alpha = z, beta = x, gamma = y
+  detector.onGyro(t, rr.beta * R, rr.gamma * R, rr.alpha * R);
+  detector.onAccel(t, ag.x, ag.y, ag.z);
+
+  evCount++;
+  if (!rateT0) rateT0 = t;
+  if (t - rateT0 > 1000) { $("rate").textContent = `${Math.round(evCount * 1000 / (t - rateT0))} Hz`; evCount = 0; rateT0 = t; }
+  if (t - lastLive > 100) {
+    lastLive = t;
+    $("live").textContent = `${STATUS[detector.state]} · gyro ${Math.round(Math.hypot(rr.alpha, rr.beta, rr.gamma))}°/s`;
+  }
+}
+
+async function keepAwake() {
+  try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (tracking && document.visibilityState === "visible") keepAwake(); });
+
+$("start").onclick = async () => {
+  if (tracking) {
+    tracking = false;
+    window.removeEventListener("devicemotion", onMotion);
+    try { wakeLock?.release(); } catch {}
+    $("start").textContent = "Start tracking";
+    $("rate").textContent = "sensors off";
+    $("live").textContent = "Paused";
+    return;
+  }
+  if (!window.isSecureContext) {
+    $("live").textContent = "Motion sensors only work when this page is opened over https://";
+    return;
+  }
+  if (!("DeviceMotionEvent" in window)) {
+    $("live").textContent = "This browser has no motion sensor support. Try Chrome on Android.";
+    return;
+  }
+  // iPhone asks for permission; Android doesn't
+  if (typeof DeviceMotionEvent.requestPermission === "function") {
+    try {
+      if (await DeviceMotionEvent.requestPermission() !== "granted") { $("live").textContent = "Motion access was denied."; return; }
+    } catch { $("live").textContent = "Couldn't get motion access."; return; }
+  }
+  // Unlock speech on iOS by speaking from the tap
+  if (voiceOn && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+  window.addEventListener("devicemotion", onMotion);
+  tracking = true;
+  keepAwake();
+  $("start").textContent = "Stop tracking";
+  $("live").textContent = "Waiting for sensors…";
+  setTimeout(() => {
+    if (tracking && !gotMotion) $("live").textContent = "No gyro data. This device may not have a gyroscope.";
+  }, 2000);
+};
+
+// ---------- Simulated tricks (made-up sensor data, 60 Hz like a phone browser) ----------
+function rotUp(u, w, dt) {
+  const wm = Math.hypot(...w); if (wm < 1e-9) return u.slice();
+  const k = w.map(x => x / wm), th = -wm * dt, c = Math.cos(th), s = Math.sin(th);
+  const kxu = [k[1] * u[2] - k[2] * u[1], k[2] * u[0] - k[0] * u[2], k[0] * u[1] - k[1] * u[0]];
+  const kd = k[0] * u[0] + k[1] * u[1] + k[2] * u[2];
+  return u.map((x, i) => x * c + kxu[i] * s + k[i] * kd * (1 - c));
+}
+function simulate(flipD, spinD, impD) {
+  // Express in the rider's terms: + flip = kickflip, + spin = backside, for the current settings
+  const fs = (detector.goofy ? -1 : 1) * (detector.swapFlip ? -1 : 1), ss = detector.goofy ? 1 : -1;
+  const T = 0.45, hz = 60, dt = 1 / hz, sub = 40;
+  const F = fs * flipD * Math.PI / 180 / T, S = ss * spinD * Math.PI / 180 / T, I = impD * Math.PI / 180 / T;
+  const ev = [];
+  let up = [0, 0, 1], t = simClock = Math.max(simClock, performance.now()) + 100000; // own clock, always moving forward
+  const still = ms => { for (let i = 0; i < ms * hz / 1000; i++) { ev.push([t, [0, 0, 0], up.map(v => v * G)]); t += 1000 * dt; } };
+  still(400);
+  ev.push([t, [0, 0, 0], up.map(v => v * 0.2 * G)]); t += 1000 * dt; // pop
+  for (let k = 0; k < T * hz; k++) {
+    let w;
+    for (let j = 0; j < sub; j++) { const wt = [I + S * up[0], F + S * up[1], S * up[2]]; if (!j) w = wt; up = rotUp(up, wt, dt / sub); }
+    ev.push([t, w, up.map(v => v * 0.2 * G)]); t += 1000 * dt;
+  }
+  ev.push([t, [0, 0, 0], up.map(v => v * 3 * G)]); t += 1000 * dt; // landing impact
+  still(900);
+  for (const [et, w, a] of ev) { detector.onGyro(et, ...w); detector.onAccel(et, ...a); }
+  simClock = t;
+}
+let simClock = 0;
+document.querySelectorAll("[data-sim]").forEach(b => {
+  b.onclick = () => { const [f, s, i] = b.dataset.sim.split(",").map(Number); simulate(f, s, i); };
+});
+
+refreshButtons();
+updateStats();
+</script>
+</body>
+</html>
