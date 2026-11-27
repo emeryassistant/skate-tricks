@@ -64,6 +64,7 @@ button {
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-size: 16px; padding: 16px; }
 .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.row.two { grid-template-columns: 1fr 1fr; }
 .sim { display: flex; flex-wrap: wrap; gap: 6px; }
 .sim button { flex: 1 1 auto; padding: 8px 10px; font-size: 13px; }
 
@@ -127,7 +128,10 @@ No board handy? Hold the phone flat and flick-roll it along its long edge.</p>
     </div>
   </details>
 
-  <button id="reset">Reset session</button>
+  <div class="row two">
+    <button id="calibrate">Calibrate axes</button>
+    <button id="reset">Reset session</button>
+  </div>
 </main>
 
 <script>
@@ -390,6 +394,85 @@ $("swap").onclick = () => { detector.swapFlip = !detector.swapFlip; store.set("s
 $("voice").onclick = () => { voiceOn = !voiceOn; store.set("voice", voiceOn); refreshButtons(); };
 $("reset").onclick = () => { landed = bailed = streak = best = 0; $("log").replaceChildren(); updateStats(); };
 
+// ---------- Axis calibration ----------
+// Browsers disagree on which of rotationRate's alpha/beta/gamma is which phone axis (and its sign).
+// We test all 24 right-handed mappings: whichever one best predicts how gravity moves
+// across the phone while it's being tilted is the right one.
+const PERMS = [[0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 2, 1], [2, 1, 0], [1, 0, 2]]; // first 3 are even
+const CANDS = [];
+PERMS.forEach((p, i) => {
+  for (let m = 0; m < 8; m++) {
+    const s = [m & 1 ? -1 : 1, m & 2 ? -1 : 1, m & 4 ? -1 : 1];
+    if ((i < 3 ? 1 : -1) * s[0] * s[1] * s[2] === 1) CANDS.push({ p, s });
+  }
+});
+const SPEC = CANDS.findIndex(c => c.p.join() === "1,2,0" && c.s.join() === "1,1,1"); // x=beta, y=gamma, z=alpha
+const mapRaw = (raw, c) => [c.s[0] * raw[c.p[0]], c.s[1] * raw[c.p[1]], c.s[2] * raw[c.p[2]]];
+
+class AxisCalibrator {
+  constructor() {
+    const saved = store.get("axisMap", null);
+    this.index = Number.isInteger(saved) && CANDS[saved] ? saved : SPEC;
+    this.locked = Number.isInteger(saved) && !!CANDS[saved];
+    this.reset();
+  }
+  reset() { this.err = new Float64Array(CANDS.length); this.windows = 0; this.win = null; this.confidence = 0; }
+  map(raw) { return mapRaw(raw, CANDS[this.index]); }
+  label() {
+    const n = ["α", "β", "γ"], c = CANDS[this.index];
+    return ["x", "y", "z"].map((a, i) => `${a}=${c.s[i] < 0 ? "−" : ""}${n[c.p[i]]}`).join(" ");
+  }
+  feed(t, raw, acc) {
+    const am = Math.hypot(...acc);
+    const steady = Math.abs(am - G) < 0.15 * G;
+    const g = acc.map(v => v / am);
+    if (!this.win) { if (steady) this.open(t, g); return; }
+    const dt = (t - this.win.last) / 1000;
+    this.win.last = t;
+    if (dt <= 0 || dt > 0.06) { this.win = null; return; }
+    this.win.v = this.win.v.map((v, i) => rotUp(v, mapRaw(raw, CANDS[i]), dt));
+    this.win.angle += Math.hypot(...raw) * dt;
+    if (t - this.win.t0 < 150) return;
+    if (steady && this.win.angle > 0.12 && this.win.angle < 1.5) {
+      this.win.v.forEach((v, i) => { this.err[i] += (v[0] - g[0]) ** 2 + (v[1] - g[1]) ** 2 + (v[2] - g[2]) ** 2; });
+      this.windows++;
+      this.decide();
+    }
+    this.win = null;
+    if (steady) this.open(t, g);
+  }
+  open(t, g) { this.win = { t0: t, last: t, angle: 0, v: CANDS.map(() => g.slice()) }; }
+  decide() {
+    let b = 0, s = -1;
+    for (let i = 1; i < CANDS.length; i++) if (this.err[i] < this.err[b]) b = i;
+    for (let i = 0; i < CANDS.length; i++) if (i !== b && (s < 0 || this.err[i] < this.err[s])) s = i;
+    const ratio = this.err[b] / Math.max(this.err[s], 1e-9);
+    this.confidence = Math.max(0, Math.min(1, (1 - ratio) / 0.65)) * Math.min(1, this.windows / 20);
+    if (this.windows >= 20 && ratio < 0.35) {
+      const changed = b !== this.index || !this.locked;
+      this.index = b; this.locked = true;
+      store.set("axisMap", b);
+      if (changed) onCalibrated();
+    }
+  }
+}
+const axes = new AxisCalibrator();
+let calibrating = false;
+
+function startCalibration() {
+  calibrating = true;
+  axes.reset();
+  axes.locked = false;
+  const h = $("headline"); h.className = ""; h.textContent = "Calibrating";
+  $("detail").textContent = "Hold the phone flat, screen up. Slowly tip the top up and down a few times, then roll it left and right a few times. Keep it smooth, like tilting a steering wheel.";
+}
+function onCalibrated() {
+  if (!calibrating) return;
+  calibrating = false;
+  const h = $("headline"); h.className = "land"; h.textContent = "Axes locked in";
+  $("detail").textContent = `Sensor axes worked out (${axes.label()}). Mount the phone and pop a trick.`;
+}
+
 // ---------- Sensors ----------
 const STATUS = { READY: "Ready, pop something", IN_TRICK: "Reading trick…", LANDING: "Checking the landing…", COOLDOWN: "…" };
 let tracking = false, wakeLock = null, evCount = 0, rateT0 = 0, lastLive = 0, gotMotion = false;
@@ -399,16 +482,23 @@ function onMotion(e) {
   if (!rr || !ag || rr.alpha == null || ag.x == null) return;
   gotMotion = true;
   const t = e.timeStamp || performance.now();
-  const R = Math.PI / 180; // rotationRate is in °/s: alpha = z, beta = x, gamma = y
-  detector.onGyro(t, rr.beta * R, rr.gamma * R, rr.alpha * R);
-  detector.onAccel(t, ag.x, ag.y, ag.z);
+  const R = Math.PI / 180; // rotationRate is in °/s
+  const raw = [rr.alpha * R, rr.beta * R, rr.gamma * R];
+  const acc = [ag.x, ag.y, ag.z];
+  axes.feed(t, raw, acc);
+  const w = axes.map(raw);
+  if (!calibrating) detector.onGyro(t, w[0], w[1], w[2]);
+  if (!calibrating) detector.onAccel(t, acc[0], acc[1], acc[2]);
 
   evCount++;
   if (!rateT0) rateT0 = t;
   if (t - rateT0 > 1000) { $("rate").textContent = `${Math.round(evCount * 1000 / (t - rateT0))} Hz`; evCount = 0; rateT0 = t; }
   if (t - lastLive > 100) {
     lastLive = t;
-    $("live").textContent = `${STATUS[detector.state]} · gyro ${Math.round(Math.hypot(rr.alpha, rr.beta, rr.gamma))}°/s`;
+    const gyro = `gyro ${Math.round(Math.hypot(rr.alpha, rr.beta, rr.gamma))}°/s`;
+    $("live").textContent = calibrating
+      ? `Calibrating… ${Math.round(axes.confidence * 100)}% · ${gyro}`
+      : `${STATUS[detector.state]} · ${gyro} · axes ${axes.locked ? "✓" : "not checked"}`;
   }
 }
 
@@ -448,6 +538,7 @@ $("start").onclick = async () => {
   keepAwake();
   $("start").textContent = "Stop tracking";
   $("live").textContent = "Waiting for sensors…";
+  if (!axes.locked) startCalibration();
   setTimeout(() => {
     if (tracking && !gotMotion) $("live").textContent = "No gyro data. This device may not have a gyroscope.";
   }, 2000);
@@ -482,6 +573,10 @@ function simulate(flipD, spinD, impD) {
   simClock = t;
 }
 let simClock = 0;
+$("calibrate").onclick = async () => {
+  if (!tracking) await $("start").onclick();
+  if (tracking) startCalibration();
+};
 document.querySelectorAll("[data-sim]").forEach(b => {
   b.onclick = () => { const [f, s, i] = b.dataset.sim.split(",").map(Number); simulate(f, s, i); };
 });
